@@ -158,3 +158,17 @@ def test_key_changes_with_change_number():
     from app.tms.client import idempotency_key
     k = lambda seq: idempotency_key("a", "n", "reattempt", {"d": 1}, seq)
     assert k(1) == k(1) and k(1) != k(3)
+
+
+def test_small_typos_and_haa():
+    c = conv()
+    action = run(c, "tomorow dophar", "haa")[0]
+    assert (action["date"], action["slot"]) == ("2026-12-22", "afternoon")
+
+
+def test_two_misses_hand_over_to_a_person():
+    c = conv()
+    run(c, "asdf qwer")
+    replies, _ = step(c, "zxcv", MON)
+    assert c.state == "ops" and replies
+    assert step(c, "poiu", MON) == ([], None)

@@ -49,6 +49,8 @@ R = {
    "मैं केवल इस डिलीवरी में मदद कर सकता हूँ। इसका क्या करें?", "இந்த டெலிவரிக்கு மட்டுமே உதவ முடியும். என்ன செய்யலாம்?"],
  "clarify": ["Sorry, I didn't understand. New delivery time, address change, online payment, or return?", "Samajh nahi aaya. Naya time, address change, online payment ya return?",
    "समझ नहीं आया। नया समय, पता बदलना, ऑनलाइन भुगतान या वापसी?", "புரியவில்லை. புதிய நேரம், முகவரி மாற்றம், ஆன்லைன் கட்டணம், அல்லது திருப்புதல்?"],
+ "handoff": ["I'll ask our team to help you with this.", "Hamari team aapki madad karegi.",
+   "हमारी टीम आपकी मदद करेगी।", "எங்கள் குழு உங்களுக்கு உதவும்."],
  "reminder": ["A reminder: your {brand} order is waiting. What should we do?", "Reminder: aapka {brand} order ruka hai. Kya karein?",
    "याद दिला दें: आपका {brand} ऑर्डर रुका है। क्या करें?", "நினைவூட்டல்: உங்கள் {brand} ஆர்டர் காத்திருக்கிறது. என்ன செய்யலாம்?"],
 }

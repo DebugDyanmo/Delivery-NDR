@@ -25,6 +25,7 @@ class Conversation:
     slots: dict = field(default_factory=dict)
     seq: int = 0            # change number: keeps A -> B -> A from reusing A's key
     reminded: bool = False
+    misses: int = 0         # messages in a row that were not understood
     landmark_asked: bool = False
     action: dict | None = None
     seen: list = field(default_factory=list)  # message ids already handled
@@ -121,7 +122,7 @@ def step(c: Conversation, text: str, now: datetime | None = None,
         c.seen.append(msg_id)
     now = (now or datetime.now(IST)).astimezone(IST)
     raw = text.strip()
-    t = raw.lower()
+    t = nlu.fix_typos(raw.lower())
     if c.state in ("opted_out", "human"):
         return [], None
     c.lang = nlu.detect_lang(raw) or c.lang
@@ -163,8 +164,13 @@ def step(c: Conversation, text: str, now: datetime | None = None,
         return [say("done", c.lang)], None  # repeated "yes": no second write
     if intent is None and c.intent and c.state == "collecting":
         intent = c.intent  # a bare "evening" or landmark answers our question
-    if intent is None:
-        return [say("clarify", c.lang)], None
+    if intent is None:  # ask once, then hand to a person instead of looping
+        c.misses += 1
+        if c.misses == 1:
+            return [say("clarify", c.lang)], None
+        c.state = "ops"
+        return ([say("handoff", c.lang)] if c.misses == 2 else []), None
+    c.misses = 0
     return [_collect(c, intent, t, raw, now, pin_ok)], None
 
 

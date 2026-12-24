@@ -1,5 +1,6 @@
 """Rule-based understanding. Runs locally: no customer text leaves the server."""
 import re
+from difflib import get_close_matches
 from datetime import date, timedelta
 
 LATIN = re.compile(r"^[a-z0-9' ]+$")
@@ -66,7 +67,7 @@ SLOTS = [("morning", ["morning", "subah", "सुबह", "காலை"]),
          ("afternoon", ["afternoon", "dopahar", "दोपहर", "மதியம்", "பிற்பகல்"]),
          ("evening", ["evening", "shaam", "sham", "शाम", "மாலை"])]
 
-YES = {"yes", "y", "yeah", "yep", "ok", "okay", "correct", "confirm", "sure", "haan", "han", "ha",
+YES = {"haa", "haanji", "yup", "yes", "y", "yeah", "yep", "ok", "okay", "correct", "confirm", "sure", "haan", "han", "ha",
        "sahi", "theek", "हाँ", "हां", "हा", "सही", "ठीक", "ஆம்", "சரி", "ஆமாம்"}
 NO = {"no", "nope", "not", "wrong", "nahi", "nahin", "galat", "नहीं", "गलत", "இல்லை", "தவறு"}
 
@@ -74,6 +75,17 @@ NO = {"no", "nope", "not", "wrong", "nahi", "nahin", "galat", "नहीं", "�
 # "don't send me messages anymore", "stop sending these texts", "no more messages"
 STOP_RE = re.compile(r"\b(?:(?:don'?t|do not|stop)(?: send(?:ing)?)?(?: me)?(?: any| more| these| your| the)*"
                      r"|no more) (?:messages?|messaging|msgs?|texts?|texting)\b")
+
+
+TYPO_WORDS = ["morning", "afternoon", "evening", "tomorrow", "dopahar"]
+
+
+def fix_typos(t: str) -> str:
+    """"dophar" -> "dopahar". Only long day and time words, to avoid wrong guesses."""
+    def fix(m):
+        close = get_close_matches(m.group(), TYPO_WORDS, n=1, cutoff=0.82)
+        return close[0] if close else m.group()
+    return re.sub(r"[a-z]{5,}", fix, t)
 
 
 def is_stop(t: str) -> bool:
