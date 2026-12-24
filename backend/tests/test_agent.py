@@ -1,0 +1,96 @@
+from datetime import datetime
+
+from app.agent.machine import IST, on_silence, start, step, write_result
+
+MON = datetime(2026, 12, 21, 10, tzinfo=IST)
+FRI = datetime(2026, 12, 25, 10, tzinfo=IST)
+
+
+def conv(reason="CUSTOMER_NOT_REACHABLE", lang=None):
+    return start({"reason_code": reason, "brand": "Plum", "cod_amount": 499,
+                  "customer": {"preferred_language": lang}})[0]
+
+
+def run(c, *msgs, now=MON, **kw):
+    return [a for a in (step(c, m, now, **kw)[1] for m in msgs) if a]
+
+
+def test_confirm_before_write_and_single_write():
+    c = conv()
+    assert run(c, "tomorrow evening") == []
+    assert run(c, "yes", "yes", "ok")[0]["date"] == "2026-12-22"
+    assert c.seq == 1
+
+
+def test_stop_versus_anger():
+    assert run(conv(), "STOP")[0]["type"] == "opt_out"
+    angry = conv()
+    assert run(angry, "You idiots, stop wasting my time") == []
+    assert angry.state == "closed"
+
+
+def test_silent_after_opt_out_and_takeover():
+    c = conv()
+    run(c, "STOP")
+    assert step(c, "tomorrow", MON) == ([], None)
+    h = conv()
+    h.state = "human"
+    assert step(h, "tomorrow", MON) == ([], None)
+
+
+def test_sunday_is_refused():
+    c = conv()
+    replies, action = step(c, "day after tomorrow evening", FRI)
+    assert action is None and "2026-12-26" in replies[0] and c.state == "collecting"
+    assert run(c, "tomorrow", "yes", now=FRI)[0]["slot"] == "evening"
+
+
+def test_change_of_mind_reconfirms():
+    c = conv()
+    action = run(c, "tomorrow morning", "yes but make it evening", "yes")
+    assert len(action) == 1 and action[0]["slot"] == "evening"
+
+
+def test_unserviceable_pincode_and_landmark_once():
+    c = conv("ADDRESS_ISSUE")
+    ok = lambda p: p != "999999"
+    assert run(c, "Flat 3, MG Road, 999999", pin_ok=ok) == []
+    assert "pincode" not in c.slots and c.slots["line1"] == "Flat 3, MG Road"
+    action = run(c, "400013", "City Mall", "yes", pin_ok=ok)[0]
+    assert (action["pincode"], action["landmark"]) == ("400013", "City Mall")
+
+
+def test_yes_out_of_nowhere_writes_nothing():
+    assert run(conv(), "yes", "ok") == []
+
+
+def test_unknown_write_is_not_reported_as_done():
+    c = conv()
+    run(c, "tomorrow evening", "yes")
+    write_result(c, ok=False)
+    assert c.state == "writing" and run(c, "yes") == []
+
+
+def test_one_reminder_then_ops():
+    c = conv()
+    assert len(on_silence(c)) == 1
+    assert on_silence(c) == [] and c.state == "ops"
+
+
+def test_reply_language():
+    c = conv(lang="ta")
+    assert c.lang == "ta"
+    step(c, "kal shaam ko bhej do", MON)
+    assert c.lang == "hinglish"
+
+
+def test_wanting_delivery_never_confirms_a_return():
+    c = conv("CUSTOMER_REFUSED")
+    assert run(c, "nahi chahiye ab", "haan chahiye") == []
+    assert c.intent == "reattempt"
+
+
+def test_off_topic_word_does_not_hide_a_request():
+    c = conv()
+    run(c, "I was at a movie, come tomorrow evening")
+    assert c.state == "confirming"

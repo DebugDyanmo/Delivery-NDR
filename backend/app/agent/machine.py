@@ -1,0 +1,177 @@
+"""Conversation state machine. Pure Python: no database, network or LLM.
+
+states: collecting -> confirming -> writing -> resolved
+        plus closed, opted_out, ops (handed to the desk), human (taken over)
+"""
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from app.agent import nlu
+from app.agent.replies import say
+
+IST = ZoneInfo("Asia/Kolkata")
+SLOT_END = {"morning": 12, "afternoon": 16, "evening": 20}  # assumed hours
+
+
+@dataclass
+class Conversation:
+    reason: str
+    brand: str = ""
+    amount: int = 0
+    lang: str = "en"
+    state: str = "collecting"
+    intent: str | None = None
+    slots: dict = field(default_factory=dict)
+    seq: int = 0            # change number: keeps A -> B -> A from reusing A's key
+    reminded: bool = False
+    landmark_asked: bool = False
+    action: dict | None = None
+    flags: list = field(default_factory=list)
+
+
+def start(ndr: dict) -> tuple[Conversation, list[str]]:
+    lang = (ndr.get("customer") or {}).get("preferred_language") or "en"
+    c = Conversation(reason=ndr["reason_code"], brand=ndr.get("brand", ""),
+                     amount=ndr.get("cod_amount", 0), lang=lang)
+    return c, [say(f"open_{c.reason}", c.lang, brand=c.brand, amount=c.amount)]
+
+
+def allowed_dates(now: datetime) -> list[date]:
+    days = [now.date() + timedelta(d) for d in range(4)]
+    return [d for d in days if d.weekday() != 6 and not (d == now.date() and now.hour >= 20)]
+
+
+def _detect_intent(c: Conversation, t: str, raw: str) -> str | None:
+    if nlu.has(t, nlu.RTO) and not nlu.has(t, nlu.NOT_RTO):
+        return "rto"
+    addr = nlu.parse_address(raw)
+    if "line1" in addr or ("pincode" in addr and c.reason == "ADDRESS_ISSUE") or \
+       (c.intent == "address" and addr) or nlu.has(t, nlu.ADDRESS):
+        return "address"
+    if nlu.has(t, nlu.PREPAID):
+        return "prepaid"
+    if nlu.day_offset(t) is not None or nlu.slot(t) or nlu.has(t, nlu.DELIVER):
+        return "reattempt"
+    return None
+
+
+def _collect(c, intent, t, raw, now, pin_ok) -> str:
+    """Store new details, then either ask for what is missing or confirm."""
+    if intent != c.intent:
+        c.intent, c.slots, c.landmark_asked = intent, {}, False
+    c.state = "collecting"
+    s = c.slots
+
+    if intent == "reattempt":
+        off, sl = nlu.day_offset(t), nlu.slot(t)
+        if off is not None:
+            s["date"] = (now.date() + timedelta(off)).isoformat()
+        if sl:
+            s["slot"] = sl
+        valid = [d.isoformat() for d in allowed_dates(now)]
+        d = s.get("date")
+        passed = d == now.date().isoformat() and "slot" in s and now.hour >= SLOT_END[s["slot"]]
+        if d and (d not in valid or passed):
+            del s["date"]
+            return say("bad_date", c.lang, dates=", ".join(valid))
+        if "date" not in s:
+            return say("ask_day", c.lang)
+        if "slot" not in s:
+            return say("ask_slot", c.lang)
+
+    elif intent == "address":
+        new = nlu.parse_address(raw)
+        if c.landmark_asked and not new and raw.strip():
+            new = {"landmark": raw.strip()}
+        pin = new.pop("pincode", None)
+        s.update(new)
+        if pin:
+            if len(pin) == 6 and pin_ok(pin):
+                s["pincode"] = pin
+            else:
+                s.pop("pincode", None)
+                return say("bad_pincode", c.lang)
+        if "line1" not in s:
+            return say("ask_line1", c.lang)
+        if "pincode" not in s:
+            return say("ask_pincode", c.lang)
+        if "landmark" not in s:
+            if not c.landmark_asked:
+                c.landmark_asked = True
+                return say("ask_landmark", c.lang)
+            s["landmark"] = "-"
+
+    c.state = "confirming"
+    return say(f"confirm_{intent}", c.lang, **s)
+
+
+def step(c: Conversation, text: str, now: datetime | None = None,
+         pin_ok=lambda pin: True) -> tuple[list[str], dict | None]:
+    """One customer message in; replies and at most one TMS action out."""
+    now = now or datetime.now(IST)
+    raw = text.strip()
+    t = raw.lower()
+    if c.state in ("opted_out", "human"):
+        return [], None
+    c.lang = nlu.detect_lang(raw) or c.lang
+
+    if nlu.is_stop(t):  # legal: always first, no confirmation
+        c.state, c.seq = "opted_out", c.seq + 1
+        c.action = {"type": "opt_out", "seq": c.seq}
+        return [say("opted_out", c.lang)], c.action
+    if nlu.has(t, nlu.ABUSE):
+        c.state = "closed"
+        c.flags.append("close_politely")
+        return [say("close_abuse", c.lang)], None
+    if c.state == "writing":  # a second "yes" while writing does nothing
+        return [say("pending", c.lang)], None
+    if nlu.has(t, nlu.PROMISE):
+        c.flags.append("no_promise")
+        return [say("no_promise", c.lang)], None
+    if nlu.has(t, nlu.OFF_TOPIC) and not (nlu.slot(t) or nlu.has(t, nlu.DELIVER)):
+        c.flags.append("redirect")
+        return [say("redirect", c.lang)], None
+
+    intent = _detect_intent(c, t, raw)
+    answer = nlu.yes_no(t)
+    # "yes, but make it evening" is a change, not a confirmation
+    changed = nlu.slot(t) or nlu.day_offset(t) is not None or nlu.PIN.search(t)
+
+    if c.state == "confirming" and not changed:
+        if answer == "yes" and intent in (None, c.intent):
+            c.state, c.seq = "writing", c.seq + 1
+            c.action = {"type": c.intent, "seq": c.seq, **c.slots}
+            return [], c.action
+        if answer == "no" and intent is None:
+            c.state, c.slots, c.landmark_asked = "collecting", {}, False
+            return [say("clarify", c.lang)], None
+
+    if c.state == "resolved" and intent is None and answer == "yes":
+        return [say("done", c.lang)], None  # repeated "yes": no second write
+    if intent is None and c.intent and c.state == "collecting":
+        intent = c.intent  # a bare "evening" or landmark answers our question
+    if intent is None:
+        return [say("clarify", c.lang)], None
+    return [_collect(c, intent, t, raw, now, pin_ok)], None
+
+
+def write_result(c: Conversation, ok: bool) -> list[str]:
+    """Call after the TMS write. ok=False means the outcome is still unknown."""
+    if c.state == "opted_out":
+        return []
+    if not ok:
+        return [say("pending", c.lang)]
+    c.state = "resolved"
+    return [say("done_prepaid" if c.action["type"] == "prepaid" else "done", c.lang)]
+
+
+def on_silence(c: Conversation) -> list[str]:
+    """Called by the reminder worker when the customer has not replied."""
+    if c.state not in ("collecting", "confirming"):
+        return []
+    if not c.reminded:
+        c.reminded = True
+        return [say("reminder", c.lang, brand=c.brand)]
+    c.state = "ops"
+    return []
