@@ -157,6 +157,8 @@ def step(c: Conversation, text: str, now: datetime | None = None,
             c.state, c.slots, c.landmark_asked = "collecting", {}, False
             return [say("clarify", c.lang)], None
 
+    if c.state == "resolved" and intent is None and nlu.has(t, ["thanks", "thank you", "shukriya", "dhanyavad", "धन्यवाद", "शुक्रिया", "நன்றி"]):
+        return [], None
     if c.state == "resolved" and intent is None and answer == "yes":
         return [say("done", c.lang)], None  # repeated "yes": no second write
     if intent is None and c.intent and c.state == "collecting":
