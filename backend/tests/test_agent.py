@@ -94,3 +94,67 @@ def test_off_topic_word_does_not_hide_a_request():
     c = conv()
     run(c, "I was at a movie, come tomorrow evening")
     assert c.state == "confirming"
+
+
+THU = datetime(2026, 12, 24, 10, tzinfo=IST)
+
+
+def test_stop_in_other_words():
+    for m in ["please don't send me messages anymore", "stop sending me texts", "no more messages"]:
+        assert run(conv(), m)[0]["type"] == "opt_out", m
+
+
+def test_clock_times_and_dates_are_not_addresses():
+    c = conv()
+    step(c, "5 baje aana", THU)
+    assert (c.intent, c.slots["slot"], c.lang) == ("reattempt", "evening", "hinglish")
+    d = conv()
+    replies, action = step(d, "28th ko bhejo", THU)
+    assert d.intent == "reattempt" and action is None and "2026-12-26" in replies[0]
+    e = conv()
+    step(e, "saturday 10 am", THU)
+    assert (e.slots["date"], e.slots["slot"]) == ("2026-12-26", "morning")
+
+
+def test_ordinals_inside_addresses():
+    c = conv("ADDRESS_ISSUE")
+    step(c, "Flat 2, 4th floor, 1st Main Road, 560001", THU)
+    assert c.intent == "address" and c.slots["pincode"] == "560001"
+
+
+def test_gpay_and_dont_need():
+    a, b = conv(), conv()
+    step(a, "I'll pay by gpay", THU)
+    step(b, "I don't need it now", THU)
+    assert (a.intent, b.intent) == ("prepaid", "rto")
+
+
+def test_yes_is_not_a_landmark():
+    c = conv("ADDRESS_ISSUE")
+    run(c, "Flat 3, MG Road, 400013", "yes")
+    assert "landmark" not in c.slots and c.state == "collecting"
+
+
+def test_corrected_pincode_in_one_message():
+    c = conv("ADDRESS_ISSUE")
+    run(c, "Flat 3, MG Road, 40001 sorry 400013")
+    assert c.slots["pincode"] == "400013"
+
+
+def test_same_message_twice():
+    c = conv()
+    step(c, "tomorrow evening", MON, msg_id="m1")
+    assert step(c, "tomorrow evening", MON, msg_id="m1") == ([], None)
+
+
+def test_human_takeover_during_write_stays_quiet():
+    c = conv()
+    run(c, "tomorrow evening", "yes")
+    c.state = "human"
+    assert write_result(c, True) == []
+
+
+def test_key_changes_with_change_number():
+    from app.tms.client import idempotency_key
+    k = lambda seq: idempotency_key("a", "n", "reattempt", {"d": 1}, seq)
+    assert k(1) == k(1) and k(1) != k(3)

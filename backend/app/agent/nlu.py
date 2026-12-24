@@ -1,5 +1,6 @@
 """Rule-based understanding. Runs locally: no customer text leaves the server."""
 import re
+from datetime import date, timedelta
 
 LATIN = re.compile(r"^[a-z0-9' ]+$")
 
@@ -26,7 +27,7 @@ def detect_lang(text: str) -> str | None:
         return "hi"
     t = text.lower()
     if has(t, ["hai", "nahi", "nahin", "haan", "kal", "parso", "parson", "chahiye",
-               "karo", "bhej", "kaun", "jeeta", "batao", "accha", "mein", "toh", "kya", "mat", "ghar", "lunga", "abhi"]):
+               "karo", "bhej", "kaun", "jeeta", "batao", "accha", "mein", "toh", "kya", "mat", "baje", "aana", "tarikh", "bhejo", "ghar", "lunga", "abhi"]):
         return "hinglish"
     if len(tokens(t)) >= 2 and t.isascii():
         return "en"
@@ -48,8 +49,10 @@ RTO = ["never ordered", "not ordered", "didn't order", "did not order", "don't w
        "do not want", "cancel", "return it", "send it back", "order hi nahi", "order nahi kiya",
        "nahi chahiye", "nahin chahiye", "wapas", "नहीं चाहिए", "वापस", "ऑर्डर नहीं", "रद्द",
        "ஆர்டர் செய்யவில்லை", "ரத்து", "வேண்டாம்", "திருப்பி"]
+# Only a return if no new day or time is mentioned.
+SOFT_RTO = ["don't need", "dont need", "do not need", "no longer need", "zarurat nahi", "jarurat nahi"]
 NOT_RTO = ["don't cancel", "dont cancel", "do not cancel", "cancel mat", "रद्द मत", "ரத்து செய்யாதீர்"]
-PREPAID = ["pay online", "online pay", "upi", "payment link", "prepaid", "pay now", "online payment",
+PREPAID = ["gpay", "g pay", "google pay", "phonepe", "phone pe", "paytm", "pay online", "online pay", "upi", "payment link", "prepaid", "pay now", "online payment",
            "ऑनलाइन", "भुगतान", "ஆன்லைன"]
 ADDRESS = ["address", "pincode", "pin code", "landmark", "पता", "पिनकोड", "முகவரி", "பின்கோடு"]
 DELIVER = ["deliver", "delivery", "send", "come", "want it", "chahiye", "bhej", "aa jao",
@@ -68,8 +71,14 @@ YES = {"yes", "y", "yeah", "yep", "ok", "okay", "correct", "confirm", "sure", "h
 NO = {"no", "nope", "not", "wrong", "nahi", "nahin", "galat", "नहीं", "गलत", "இல்லை", "தவறு"}
 
 
+# "don't send me messages anymore", "stop sending these texts", "no more messages"
+STOP_RE = re.compile(r"\b(?:(?:don'?t|do not|stop)(?: send(?:ing)?)?(?: me)?(?: any| more| these| your| the)*"
+                     r"|no more) (?:messages?|messaging|msgs?|texts?|texting)\b")
+
+
 def is_stop(t: str) -> bool:
-    return t.strip(" .!।") in STOP_WHOLE or has(t, STOP_PHRASES)
+    t = t.replace("\u2019", "'")
+    return t.strip(" .!।") in STOP_WHOLE or has(t, STOP_PHRASES) or bool(STOP_RE.search(t))
 
 
 def yes_no(t: str) -> str | None:
@@ -85,12 +94,60 @@ def _word(t: str, words) -> bool:
     return any((w in parts) if re.search(r"[\u0900-\u097F]", w) else has(t, [w]) for w in words)
 
 
-def day_offset(t: str) -> int | None:
-    return next((d for d, words in DAYS if _word(t, words)), None)
+CLOCK = re.compile(r"(?<![\d:])(\d{1,2})(?::\d\d)?\s*(a\.?m\b|p\.?m\b|baje\b|o'?clock\b|बजे|மணி)", re.I)
+# "28th", "28 tarikh", "28 dec". Not "4th floor" or "2nd cross".
+ON_DATE = re.compile(
+    r"(?<!\d)(\d{1,2})(?:(?:st|nd|rd|th)\b(?!\s*(?:floor|cross|main|street|road|block|phase|stage|sector|"
+    r"lane|gali|avenue|flat|house|building|tower|wing|gate|colony|nagar))(?:\s*(?:dec|december|jan|january)\b)?"
+    r"|\s*(?:tarikh|taarikh|तारीख|தேதி)|\s*(?:dec|december|jan|january)\b)", re.I)
+WEEKDAYS = [["monday", "somvar", "somwar", "सोमवार", "திங்கள்"],
+            ["tuesday", "mangalvar", "mangalwar", "मंगलवार", "செவ்வாய்"],
+            ["wednesday", "budhvar", "budhwar", "बुधवार", "புதன்"],
+            ["thursday", "guruvar", "guruwar", "गुरुवार", "வியாழன்"],
+            ["friday", "shukravar", "shukrawar", "शुक्रवार", "வெள்ளி"],
+            ["saturday", "shanivar", "shaniwar", "शनिवार", "சனிக்கிழமை"],
+            ["sunday", "ravivar", "raviwar", "itwar", "रविवार", "ஞாயிறு"]]
+
+
+def day_offset(t: str, today: date | None = None) -> int | None:
+    """Days from today. A date too far ahead is returned as is, so it gets refused."""
+    off = next((d for d, words in DAYS if _word(t, words)), None)
+    if off is not None:
+        return off
+    today = today or date.today()
+    m = ON_DATE.search(t)
+    if m:
+        n = int(m.group(1))
+        for ahead in range(62):
+            if (today + timedelta(ahead)).day == n:
+                return ahead
+        return None
+    return next(((i - today.weekday()) % 7 for i, words in enumerate(WEEKDAYS) if _word(t, words)), None)
+
+
+def has_time(t: str) -> bool:
+    return bool(CLOCK.search(t))
 
 
 def slot(t: str) -> str | None:
-    return next((s for s, words in SLOTS if _word(t, words)), None)
+    named = next((s for s, words in SLOTS if _word(t, words)), None)
+    if named:
+        return named
+    m = CLOCK.search(t)
+    if not m:
+        return None
+    h, unit = int(m.group(1)), m.group(2).lower()
+    if unit.startswith("p"):
+        h = h % 12 + 12
+    elif unit.startswith("a"):
+        h %= 12
+    elif h < 8:  # "5 baje" means 5 in the evening
+        h += 12
+    if 8 <= h < 12:
+        return "morning"
+    if 12 <= h < 16:
+        return "afternoon"
+    return "evening" if 16 <= h <= 20 else None
 
 
 # ---- address ----
@@ -106,9 +163,9 @@ PREAMBLE = [r"^[^,\d]*?\bmissing\b[^,.\d]*[.:]", r"^.*?full address\s*:", r"^.*?
 def parse_address(text: str) -> dict:
     """Returns whatever parts are present: line1, landmark, pincode."""
     out, rest = {}, text.strip()
-    m = PIN.search(rest)
-    if m:
-        out["pincode"] = m.group()
+    pins = PIN.findall(rest)
+    if pins:  # "40001, sorry 400013": the last 6-digit one is the correction
+        out["pincode"] = next((p for p in reversed(pins) if len(p) == 6), pins[-1])
     rest = re.sub(r"(?i)(pin\s*code|pincode|pin|पिनकोड|பின்கோடு)?\s*[:\-]?\s*" + PIN.pattern, "", rest)
     for p in PREAMBLE:
         rest = re.sub(p, "", rest, count=1, flags=re.I)
@@ -120,6 +177,6 @@ def parse_address(text: str) -> dict:
             break
     parts = [x.strip(" .।") for x in rest.split(",")]
     line1 = ", ".join(x for x in parts if x)
-    if re.search(r"\d", line1) and len(line1) >= 6:  # needs a house/flat number
+    if re.search(r"\d", ON_DATE.sub("", CLOCK.sub("", line1))) and len(line1) >= 6:  # needs a house/flat number
         out["line1"] = line1
     return out

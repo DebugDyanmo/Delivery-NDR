@@ -33,7 +33,8 @@ class RateLimiter:
         self.lock = asyncio.Lock()
         self.blocked_until = 0.0
 
-    async def acquire(self) -> None:
+    async def acquire(self, reserve: int = 0) -> None:
+        limit = self.limit - reserve
         while True:
             async with self.lock:
                 now = time.monotonic()
@@ -41,10 +42,10 @@ class RateLimiter:
                     self.calls.popleft()
                 wait = max(self.blocked_until - now, 0.0)
                 if wait == 0.0:
-                    if len(self.calls) < self.limit:
+                    if len(self.calls) < limit:
                         self.calls.append(now)
                         return
-                    wait = self.window - (now - self.calls[0])
+                    wait = self.window - (now - self.calls[len(self.calls) - limit])
             await asyncio.sleep(wait)
 
     def penalize(self, seconds: float) -> None:
@@ -60,10 +61,12 @@ def limiter_for(api_key: str) -> RateLimiter:
     return _limiters.setdefault(k, RateLimiter())
 
 
-def idempotency_key(awb: str, ndr_id: str, action: str, payload: dict) -> str:
+def idempotency_key(awb: str, ndr_id: str, action: str, payload: dict, seq: int = 0) -> str:
     """Same action + same details => same key, on every retry."""
     canon = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     raw = f"{awb}|{ndr_id}|{action}|{canon}"
+    if seq:  # A -> B -> A must be a new write, not a replay of the first A
+        raw += f"|{seq}"
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
@@ -79,12 +82,12 @@ class TMSClient:
         self.limiter = limiter_for(self.api_key)
 
     async def _request(self, method: str, path: str, *, params=None,
-                       body=None, idem_key: str | None = None):
+                       body=None, idem_key: str | None = None, reserve: int = 0):
         headers = {"Authorization": f"Bearer {self.api_key}"}
         if idem_key:
             headers["Idempotency-Key"] = idem_key  # fixed before the loop
         for attempt in range(self.max_retries + 1):
-            await self.limiter.acquire()
+            await self.limiter.acquire(reserve)
             try:
                 resp = await self.http.request(
                     method, self.base_url + path, params=params,
@@ -118,7 +121,7 @@ class TMSClient:
         page = 1
         while page:
             data = await self._request("GET", "/v1/ndr", params={
-                "status": status, "page": page, "per_page": per_page})
+                "status": status, "page": page, "per_page": per_page}, reserve=8)
             for event in data["data"]:
                 yield event
             page = data.get("next_page")
@@ -134,26 +137,26 @@ class TMSClient:
         return await self._request("GET", f"/v1/pincodes/{pincode}")
 
     # ---- writes (all idempotent) ----
-    async def _write(self, awb, ndr_id, action, path, payload):
-        key = idempotency_key(awb, ndr_id, action, payload)
+    async def _write(self, awb, ndr_id, action, path, payload, seq=0):
+        key = idempotency_key(awb, ndr_id, action, payload, seq)
         return await self._request("POST", f"/v1/shipments/{awb}/{path}",
                                    body=payload, idem_key=key)
 
-    async def reattempt(self, awb, ndr_id, date, slot, note=""):
+    async def reattempt(self, awb, ndr_id, date, slot, note="", seq=0):
         return await self._write(awb, ndr_id, "reattempt", "reattempt",
-                                 {"date": date, "slot": slot, "note": note})
+                                 {"date": date, "slot": slot, "note": note}, seq)
 
-    async def update_address(self, awb, ndr_id, line1, landmark, city, pincode):
+    async def update_address(self, awb, ndr_id, line1, landmark, city, pincode, seq=0):
         return await self._write(awb, ndr_id, "address", "address", {
             "line1": line1, "landmark": landmark, "city": city,
-            "pincode": pincode})
+            "pincode": pincode}, seq)
 
-    async def switch_to_prepaid(self, awb, ndr_id):
+    async def switch_to_prepaid(self, awb, ndr_id, seq=0):
         return await self._write(awb, ndr_id, "prepaid", "payment-mode",
-                                 {"mode": "prepaid"})
+                                 {"mode": "prepaid"}, seq)
 
-    async def confirm_rto(self, awb, ndr_id, reason):
-        return await self._write(awb, ndr_id, "rto", "rto", {"reason": reason})
+    async def confirm_rto(self, awb, ndr_id, reason, seq=0):
+        return await self._write(awb, ndr_id, "rto", "rto", {"reason": reason}, seq)
 
-    async def opt_out(self, awb, ndr_id):
-        return await self._write(awb, ndr_id, "opt_out", "opt-out", {})
+    async def opt_out(self, awb, ndr_id, seq=0):
+        return await self._write(awb, ndr_id, "opt_out", "opt-out", {}, seq)

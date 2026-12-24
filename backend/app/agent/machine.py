@@ -27,6 +27,7 @@ class Conversation:
     reminded: bool = False
     landmark_asked: bool = False
     action: dict | None = None
+    seen: list = field(default_factory=list)  # message ids already handled
     flags: list = field(default_factory=list)
 
 
@@ -42,8 +43,10 @@ def allowed_dates(now: datetime) -> list[date]:
     return [d for d in days if d.weekday() != 6 and not (d == now.date() and now.hour >= 20)]
 
 
-def _detect_intent(c: Conversation, t: str, raw: str) -> str | None:
-    if nlu.has(t, nlu.RTO) and not nlu.has(t, nlu.NOT_RTO):
+def _detect_intent(c: Conversation, t: str, raw: str, today: date) -> str | None:
+    when = nlu.day_offset(t, today) is not None or nlu.slot(t) or nlu.has_time(t)
+    rto = nlu.has(t, nlu.RTO) or (not when and nlu.has(t, nlu.SOFT_RTO))
+    if rto and not nlu.has(t, nlu.NOT_RTO):
         return "rto"
     addr = nlu.parse_address(raw)
     if "line1" in addr or ("pincode" in addr and c.reason == "ADDRESS_ISSUE") or \
@@ -51,7 +54,7 @@ def _detect_intent(c: Conversation, t: str, raw: str) -> str | None:
         return "address"
     if nlu.has(t, nlu.PREPAID):
         return "prepaid"
-    if nlu.day_offset(t) is not None or nlu.slot(t) or nlu.has(t, nlu.DELIVER):
+    if when or nlu.has(t, nlu.DELIVER):
         return "reattempt"
     return None
 
@@ -64,7 +67,7 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
     s = c.slots
 
     if intent == "reattempt":
-        off, sl = nlu.day_offset(t), nlu.slot(t)
+        off, sl = nlu.day_offset(t, now.date()), nlu.slot(t)
         if off is not None:
             s["date"] = (now.date() + timedelta(off)).isoformat()
         if sl:
@@ -83,7 +86,10 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
     elif intent == "address":
         new = nlu.parse_address(raw)
         if c.landmark_asked and not new and raw.strip():
-            new = {"landmark": raw.strip()}
+            answer = nlu.yes_no(t) if len(nlu.tokens(t)) <= 3 else None
+            if answer == "yes":  # "yes" is not a landmark
+                return say("ask_landmark", c.lang)
+            new = {"landmark": "-" if answer == "no" else raw.strip()}
         pin = new.pop("pincode", None)
         s.update(new)
         if pin:
@@ -107,9 +113,13 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
 
 
 def step(c: Conversation, text: str, now: datetime | None = None,
-         pin_ok=lambda pin: True) -> tuple[list[str], dict | None]:
+         pin_ok=lambda pin: True, msg_id: str | None = None) -> tuple[list[str], dict | None]:
     """One customer message in; replies and at most one TMS action out."""
-    now = now or datetime.now(IST)
+    if msg_id:
+        if msg_id in c.seen:  # the same message delivered twice
+            return [], None
+        c.seen.append(msg_id)
+    now = (now or datetime.now(IST)).astimezone(IST)
     raw = text.strip()
     t = raw.lower()
     if c.state in ("opted_out", "human"):
@@ -133,10 +143,10 @@ def step(c: Conversation, text: str, now: datetime | None = None,
         c.flags.append("redirect")
         return [say("redirect", c.lang)], None
 
-    intent = _detect_intent(c, t, raw)
+    intent = _detect_intent(c, t, raw, now.date())
     answer = nlu.yes_no(t)
     # "yes, but make it evening" is a change, not a confirmation
-    changed = nlu.slot(t) or nlu.day_offset(t) is not None or nlu.PIN.search(t)
+    changed = nlu.slot(t) or nlu.day_offset(t, now.date()) is not None or nlu.PIN.search(t)
 
     if c.state == "confirming" and not changed:
         if answer == "yes" and intent in (None, c.intent):
@@ -158,7 +168,7 @@ def step(c: Conversation, text: str, now: datetime | None = None,
 
 def write_result(c: Conversation, ok: bool) -> list[str]:
     """Call after the TMS write. ok=False means the outcome is still unknown."""
-    if c.state == "opted_out":
+    if c.state in ("opted_out", "human"):  # a person took over: stay quiet
         return []
     if not ok:
         return [say("pending", c.lang)]
