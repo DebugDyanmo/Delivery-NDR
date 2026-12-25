@@ -205,6 +205,8 @@ def step(c: Conversation, text: str, now: datetime | None = None,
     if c.state == "resolved" and intent is None and (nlu.has(t, thanks) or answer == "no"):
         c.misses = 0
         return [say("welcome", c.lang)], None
+    if c.state == "ops" and intent is None and (answer == "yes" or nlu.has(t, thanks)):
+        return [say("queued", c.lang)], None  # "ok" after a handoff is not a miss
     if c.state == "resolved" and intent is None and answer == "yes":
         return [say("done", c.lang)], None  # repeated "yes": no second write
     if intent is None and c.intent and c.state == "collecting":
