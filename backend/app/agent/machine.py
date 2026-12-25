@@ -39,6 +39,10 @@ def start(ndr: dict) -> tuple[Conversation, list[str]]:
     return c, [say(f"open_{c.reason}", c.lang, brand=c.brand, amount=c.amount)]
 
 
+def _pretty(iso: str) -> str:  # FIX5
+    return date.fromisoformat(iso).strftime("%a %d %b")
+
+
 def allowed_dates(now: datetime) -> list[date]:
     days = [now.date() + timedelta(d) for d in range(4)]
     return [d for d in days if d.weekday() != 6 and not (d == now.date() and now.hour >= 20)]
@@ -78,7 +82,7 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
         passed = d == now.date().isoformat() and "slot" in s and now.hour >= SLOT_END[s["slot"]]
         if d and (d not in valid or passed):
             del s["date"]
-            return say("bad_date", c.lang, dates=", ".join(valid))
+            return say("bad_date", c.lang, dates=", ".join(_pretty(v) for v in valid))
         if "date" not in s:
             return say("ask_day", c.lang)
         if "slot" not in s:
@@ -90,7 +94,7 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
             answer = nlu.yes_no(t) if len(nlu.tokens(t)) <= 3 else None
             if answer == "yes":  # "yes" is not a landmark
                 return say("ask_landmark", c.lang)
-            new = {"landmark": "-" if answer == "no" else raw.strip()}
+            new = {"landmark": "-" if answer == "no" or nlu.is_none(t) else raw.strip()}
         pin = new.pop("pincode", None)
         s.update(new)
         if pin:
@@ -110,7 +114,10 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
             s["landmark"] = "-"
 
     c.state = "confirming"
-    return say(f"confirm_{intent}", c.lang, **s)
+    shown = dict(s)
+    if "date" in shown:
+        shown["date"] = _pretty(shown["date"])
+    return say(f"confirm_{intent}", c.lang, **shown)
 
 
 def step(c: Conversation, text: str, now: datetime | None = None,
@@ -121,7 +128,7 @@ def step(c: Conversation, text: str, now: datetime | None = None,
             return [], None
         c.seen.append(msg_id)
     now = (now or datetime.now(IST)).astimezone(IST)
-    raw = text.strip()
+    raw = nlu.PHONE.sub(" ", text).strip()  # FIX2: never parse or keep phone numbers
     t = nlu.fix_typos(raw.lower())
     if c.state in ("opted_out", "human"):
         return [], None
@@ -193,3 +200,20 @@ def on_silence(c: Conversation) -> list[str]:
         return [say("reminder", c.lang, brand=c.brand)]
     c.state = "ops"
     return []
+
+
+def write_rejected(c: Conversation, code: str) -> list[str]:
+    """Call when the TMS refuses a write (4xx). `code` is error.code from the TMS."""
+    if c.state in ("opted_out", "human"):
+        return []
+    if code in ("SUNDAY", "BAD_DATE"):
+        c.state = "collecting"
+        c.slots.pop("date", None)
+        days = ", ".join(_pretty(d.isoformat()) for d in allowed_dates(datetime.now(IST)))
+        return [say("bad_date", c.lang, dates=days)]
+    if code == "BAD_PINCODE":
+        c.state = "collecting"
+        c.slots.pop("pincode", None)
+        return [say("bad_pincode", c.lang)]
+    c.state = "ops"  # anything else: a person decides
+    return [say("handoff", c.lang)]

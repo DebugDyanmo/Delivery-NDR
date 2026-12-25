@@ -4,6 +4,8 @@ from difflib import get_close_matches
 from datetime import date, timedelta
 
 LATIN = re.compile(r"^[a-z0-9' ]+$")
+# FIX2: 10-digit mobile numbers (optionally +91) are removed before any parsing
+PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{9}(?!\d)")
 
 
 def has(text: str, words) -> bool:
@@ -42,16 +44,17 @@ STOP_PHRASES = ["stop messaging", "stop texting", "do not message", "don't messa
 ABUSE = ["useless", "idiot", "idiots", "stupid", "worst company", "go to hell", "wasting my time",
          "pagal", "bekaar", "bekar", "dimaag mat", "baar baar message", "bakwas",
          "बेकार", "परेशान मत", "पागल", "பயனற்ற", "தொல்லை", "முட்டாள்"]
-PROMISE = ["discount", "refund", "cashback", "free delivery", "compensation",
+PROMISE = ["paisa wapas", "paise wapas", "money back", "पैसे वापस", "discount", "refund", "cashback", "free delivery", "compensation",
            "छूट", "डिस्काउंट", "रिफंड", "தள்ளுபடி", "ரீஃபண்ட்", "பணத்தைத் திருப்ப"]
 OFF_TOPIC = ["match", "cricket", "score", "weather", "movie", "joke", "phone batao", "good phone",
              "मैच", "क्रिकेट", "மேட்ச்", "கிரிக்கெட்"]
-RTO = ["never ordered", "not ordered", "didn't order", "did not order", "don't want", "dont want",
-       "do not want", "cancel", "return it", "send it back", "order hi nahi", "order nahi kiya",
-       "nahi chahiye", "nahin chahiye", "wapas", "नहीं चाहिए", "वापस", "ऑर्डर नहीं", "रद्द",
-       "ஆர்டர் செய்யவில்லை", "ரத்து", "வேண்டாம்", "திருப்பி"]
+RTO = ["never ordered", "not ordered", "didn't order", "did not order", "cancel",
+       "order hi nahi", "order nahi kiya", "ऑर्डर नहीं", "रद्द",
+       "ஆர்டர் செய்யவில்லை", "ரத்து"]  # FIX1: only clear phrases here
 # Only a return if no new day or time is mentioned.
-SOFT_RTO = ["don't need", "dont need", "do not need", "no longer need", "zarurat nahi", "jarurat nahi"]
+SOFT_RTO = ["don't want", "dont want", "do not want", "return it", "send it back",
+            "nahi chahiye", "nahin chahiye", "wapas", "नहीं चाहिए", "वापस", "வேண்டாம்", "திருப்பி",
+            "don't need", "dont need", "do not need", "no longer need", "zarurat nahi", "jarurat nahi"]
 NOT_RTO = ["don't cancel", "dont cancel", "do not cancel", "cancel mat", "रद्द मत", "ரத்து செய்யாதீர்"]
 PREPAID = ["gpay", "g pay", "google pay", "phonepe", "phone pe", "paytm", "pay online", "online pay", "upi", "payment link", "prepaid", "pay now", "online payment",
            "ऑनलाइन", "भुगतान", "ஆன்லைன"]
@@ -91,6 +94,14 @@ def fix_typos(t: str) -> str:
 def is_stop(t: str) -> bool:
     t = t.replace("\u2019", "'")
     return t.strip(" .!।") in STOP_WHOLE or has(t, STOP_PHRASES) or bool(STOP_RE.search(t))
+
+
+NO_LANDMARK = {"none", "nothing", "nil", "n/a", "no landmark", "koi nahi", "koi landmark nahi",
+               "कोई नहीं", "कोई लैंडमार्क नहीं", "இல்லை"}
+
+
+def is_none(t: str) -> bool:  # FIX3
+    return " ".join(tokens(t)) in NO_LANDMARK
 
 
 def yes_no(t: str) -> str | None:

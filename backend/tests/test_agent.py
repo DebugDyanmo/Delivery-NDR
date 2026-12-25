@@ -41,7 +41,7 @@ def test_silent_after_opt_out_and_takeover():
 def test_sunday_is_refused():
     c = conv()
     replies, action = step(c, "day after tomorrow evening", FRI)
-    assert action is None and "2026-12-26" in replies[0] and c.state == "collecting"
+    assert action is None and "Sat 26 Dec" in replies[0] and c.state == "collecting"
     assert run(c, "tomorrow", "yes", now=FRI)[0]["slot"] == "evening"
 
 
@@ -110,7 +110,7 @@ def test_clock_times_and_dates_are_not_addresses():
     assert (c.intent, c.slots["slot"], c.lang) == ("reattempt", "evening", "hinglish")
     d = conv()
     replies, action = step(d, "28th ko bhejo", THU)
-    assert d.intent == "reattempt" and action is None and "2026-12-26" in replies[0]
+    assert d.intent == "reattempt" and action is None and "Sat 26 Dec" in replies[0]
     e = conv()
     step(e, "saturday 10 am", THU)
     assert (e.slots["date"], e.slots["slot"]) == ("2026-12-26", "morning")
