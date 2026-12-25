@@ -11,6 +11,7 @@ from app.agent import nlu
 from app.agent.replies import R, say
 
 IST = ZoneInfo("Asia/Kolkata")
+MENU = {"1": "reattempt", "2": "address", "3": "prepaid", "4": "rto"}
 SLOT_END = {"morning": 12, "afternoon": 16, "evening": 20}  # assumed hours
 
 
@@ -27,6 +28,7 @@ class Conversation:
     reminded: bool = False
     misses: int = 0         # messages in a row that were not understood
     landmark_asked: bool = False
+    menu: bool = True       # the numbered menu was the last thing shown
     action: dict | None = None
     seen: list = field(default_factory=list)  # message ids already handled
     flags: list = field(default_factory=list)
@@ -37,7 +39,9 @@ def start(ndr: dict) -> tuple[Conversation, list[str]]:
     c = Conversation(reason=ndr["reason_code"], brand=ndr.get("brand", ""),
                      amount=ndr.get("cod_amount", 0), lang=lang)
     opening = f"open_{c.reason}" if f"open_{c.reason}" in R else "open_OTHER"
-    return c, [say(opening, c.lang, brand=c.brand, amount=c.amount)]
+    question = say(opening, c.lang, brand=c.brand, amount=c.amount)
+    text = say("hello", c.lang) + " " + question[0].upper() + question[1:]
+    return c, [text + "\n\n" + say("menu", c.lang)]
 
 
 def _pretty(iso: str) -> str:  # FIX5
@@ -152,6 +156,37 @@ def step(c: Conversation, text: str, now: datetime | None = None,
         c.flags.append("redirect")
         return [say("redirect", c.lang)], None
 
+    if nlu.is_greeting(t):
+        if c.state == "confirming":  # greet, then repeat the open question
+            shown = dict(c.slots)
+            if "date" in shown:
+                shown["date"] = _pretty(shown["date"])
+            return [say("hello", c.lang) + " " + say(f"confirm_{c.intent}", c.lang, **shown)], None
+        c.menu = True
+        return [say("help", c.lang) + "\n\n" + say("menu", c.lang)], None
+
+    # A number picks from the menu, only while the menu is on screen.
+    choice = t.strip(" .)") if c.menu else ""
+    if choice in MENU:
+        c.misses, c.intent, c.menu = 0, None, False
+        return [_collect(c, MENU[choice], "", "", now, pin_ok)], None
+    if choice == "5":
+        c.state = "ops"
+        return [say("handoff", c.lang)], None
+
+    if len(nlu.tokens(t)) <= 5 and nlu.has(t, nlu.WAIT):
+        return [say("wait", c.lang)], None
+    if nlu.has(t, nlu.WHO):
+        c.menu = True
+        return [say("who", c.lang, brand=c.brand) + "\n\n" + say("menu", c.lang)], None
+    if nlu.has(t, nlu.COMPLAINT) and not nlu.has(t, nlu.RTO):
+        c.state, c.menu = "ops", True
+        return [say("complaint", c.lang)], None
+
+    if nlu.has(t, nlu.HUMAN):
+        c.state, c.menu = "ops", True
+        return [say("handoff", c.lang)], None
+
     intent = _detect_intent(c, t, raw, now.date())
     answer = nlu.yes_no(t)
     # "yes, but make it evening" is a change, not a confirmation
@@ -166,7 +201,7 @@ def step(c: Conversation, text: str, now: datetime | None = None,
             c.state, c.slots, c.landmark_asked = "collecting", {}, False
             return [say("clarify", c.lang)], None
 
-    thanks = ["thanks", "thank you", "shukriya", "dhanyavad", "धन्यवाद", "शुक्रिया", "நன்றி"]
+    thanks = ["bye", "goodbye", "great", "cool", "thanks", "thank you", "shukriya", "dhanyavad", "धन्यवाद", "शुक्रिया", "நன்றி"]
     if c.state == "resolved" and intent is None and (nlu.has(t, thanks) or answer == "no"):
         c.misses = 0
         return [say("welcome", c.lang)], None
@@ -176,11 +211,12 @@ def step(c: Conversation, text: str, now: datetime | None = None,
         intent = c.intent  # a bare "evening" or landmark answers our question
     if intent is None:  # ask once, then hand to a person instead of looping
         c.misses += 1
+        c.menu = True
         if c.misses == 1:
             return [say("already_done" if c.state == "resolved" else "clarify", c.lang)], None
         c.state = "ops"
-        return ([say("handoff", c.lang)] if c.misses == 2 else []), None
-    c.misses = 0
+        return [say("handoff" if c.misses == 2 else "queued", c.lang)], None
+    c.misses, c.menu = 0, False
     return [_collect(c, intent, t, raw, now, pin_ok)], None
 
 

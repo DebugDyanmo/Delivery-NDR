@@ -171,7 +171,7 @@ def test_two_misses_hand_over_to_a_person():
     run(c, "asdf qwer")
     replies, _ = step(c, "zxcv", MON)
     assert c.state == "ops" and replies
-    assert step(c, "poiu", MON) == ([], None)
+    assert step(c, "poiu", MON)[0]  # never a silent dead end
 
 
 def test_plain_return():
@@ -192,3 +192,39 @@ def test_small_talk_after_done_is_not_escalated():
 def test_unknown_reason_code_still_starts():
     c, replies = start({"reason_code": "SOMETHING_NEW", "brand": "Plum"})
     assert "Plum" in replies[0] and c.state == "collecting"
+
+
+def test_menu_number_works_after_a_miss():
+    c = conv()
+    run(c, "asdf qwer", "4")
+    assert (c.intent, c.state) == ("rto", "confirming")
+    assert run(c, "yes")[0]["type"] == "rto"
+
+
+def test_opening_greets_and_offers_a_menu():
+    c, replies = start({"reason_code": "CUSTOMER_REFUSED", "brand": "Plum"})
+    assert replies[0].startswith("Hi! Your Plum order") and "5 Talk to our team" in replies[0]
+    assert step(c, "4", MON)[0] and c.intent == "rto"
+
+
+def test_greeting_is_not_a_miss():
+    c = conv()
+    for m in ["hello", "good evening", "namaste"]:
+        replies, action = step(c, m, MON)
+        assert replies and action is None and c.misses == 0 and c.intent is None, m
+
+
+def test_wait_complaint_and_who():
+    c = conv("ADDRESS_ISSUE")
+    step(c, "address", MON)
+    replies, _ = step(c, "wait", MON)
+    assert "take your time" in replies[0] and c.intent == "address"
+    d = conv()
+    replies, action = step(d, "accha nahi aaya hai product", MON)
+    assert d.state == "ops" and action is None
+    assert step(d, "4", MON)[0] and d.intent == "rto"
+    assert "OTP" in step(conv(), "who are you", MON)[0][0]
+
+
+def test_hi_asks_how_to_help():
+    assert step(conv(), "hi", MON)[0][0].startswith("Hi! How may I help you today?")

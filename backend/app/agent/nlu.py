@@ -38,7 +38,8 @@ def detect_lang(text: str) -> str | None:
 
 
 STOP_WHOLE = {"stop", "unsubscribe", "stop messages", "band karo", "बंद करो", "நிறுத்து", "நிறுத்துங்கள்"}
-STOP_PHRASES = ["stop messaging", "stop texting", "do not message", "don't message", "dont message",
+STOP_PHRASES = ["unsubscribe", "stop disturbing", "stop contacting", "do not contact me again",
+                "don't contact me again", "dont contact me again", "stop messaging", "stop texting", "do not message", "don't message", "dont message",
                 "message mat karo", "stop bhejna", "bhejna band karo", "message band karo", "msg mat karo", "message mat bhejo", "मैसेज मत करो",
                 "संदेश मत भेजो", "செய்தி அனுப்ப வேண்டாம்", "மெசேஜ் அனுப்பாதீர்கள்"]
 ABUSE = ["useless", "idiot", "idiots", "stupid", "worst company", "go to hell", "wasting my time",
@@ -52,14 +53,21 @@ RTO = ["never ordered", "not ordered", "didn't order", "did not order", "cancel"
        "order hi nahi", "order nahi kiya", "ऑर्डर नहीं", "रद्द",
        "ஆர்டர் செய்யவில்லை", "ரத்து"]  # FIX1: only clear phrases here
 # Only a return if no new day or time is mentioned.
-SOFT_RTO = ["don't want", "dont want", "do not want", "return", "send it back",
+SOFT_RTO = ["nahi lena", "mat bhejo", "i refuse", "not interested", "take it back", "changed my mind", "don't want", "dont want", "do not want", "return", "send it back",
             "nahi chahiye", "nahin chahiye", "wapas", "नहीं चाहिए", "वापस", "வேண்டாம்", "திருப்பி",
             "don't need", "dont need", "do not need", "no longer need", "zarurat nahi", "jarurat nahi"]
+HUMAN = ["talk to a person", "talk to someone", "talk to a human", "speak to someone", "customer care",
+         "where is my order", "baat karni", "insaan se baat"]
+WAIT = ["wait", "one minute", "1 minute", "give me a minute", "hold on", "later batata", "ek minute", "ruko", "rukiye",
+        "रुको", "रुकिए", "காத்திருங்கள்"]
+COMPLAINT = ["damaged", "broken", "defective", "wrong product", "wrong item", "bad quality", "not good", "accha nahi",
+             "achha nahi", "acha nahi", "kharab", "toota", "खराब", "अच्छा नहीं", "टूटा", "சேதம்", "உடைந்த"]
+WHO = ["who are you", "who is this", "kaun ho", "kaun hai", "is this a scam", "is this fake", "fraud", "कौन हो", "யார் நீங்கள்"]
 NOT_RTO = ["don't return", "dont return", "do not return", "return mat", "don't cancel", "dont cancel", "do not cancel", "cancel mat", "रद्द मत", "ரத்து செய்யாதீர்"]
-PREPAID = ["gpay", "g pay", "google pay", "phonepe", "phone pe", "paytm", "pay online", "online pay", "upi", "payment link", "prepaid", "pay now", "online payment",
+PREPAID = ["online kar", "pay by card", "card payment", "no cash", "cash nahi", "gpay", "g pay", "google pay", "phonepe", "phone pe", "paytm", "pay online", "online pay", "upi", "payment link", "prepaid", "pay now", "online payment",
            "ऑनलाइन", "भुगतान", "ஆன்லைன"]
-ADDRESS = ["address", "pincode", "pin code", "landmark", "पता", "पिनकोड", "முகவரி", "பின்கோடு"]
-DELIVER = ["deliver", "delivery", "send", "come", "want it", "chahiye", "bhej", "aa jao",
+ADDRESS = ["to my office", "office instead", "moved", "new house", "pata galat", "pata badal", "address", "pincode", "pin code", "landmark", "पता", "पिनकोड", "முகவரி", "பின்கோடு"]
+DELIVER = ["i want my order", "redeliver", "try again", "phir se", "dubara", "not at home", "wasn't home", "deliver", "delivery", "send", "come", "want it", "chahiye", "bhej", "aa jao",
            "चाहिए", "भेज", "आ जाइए", "வேண்டும்", "வாருங்கள்", "அனுப்ப"]
 
 # Order matters: "day after tomorrow" contains "tomorrow", "நாளை மறுநாள்" contains "நாளை".
@@ -89,6 +97,17 @@ def fix_typos(t: str) -> str:
         close = get_close_matches(m.group(), TYPO_WORDS, n=1, cutoff=0.82)
         return close[0] if close else m.group()
     return re.sub(r"[a-z]{5,}", fix, t)
+
+
+GREET = {"hi", "hii", "hiii", "hello", "helo", "hey", "heyy", "namaste", "namaskar", "vanakkam", "good", "morning",
+         "afternoon", "evening", "there", "sir", "madam", "ji", "नमस्ते", "नमस्कार", "வணக்கம்"}
+HELLO = GREET - {"good", "morning", "afternoon", "evening", "there", "sir", "madam", "ji"}
+
+
+def is_greeting(t: str) -> bool:
+    """Only a greeting, nothing else. "good evening" counts, "evening" alone does not."""
+    ts = set(tokens(t))
+    return bool(ts) and ts <= GREET and bool(ts & HELLO or "good" in ts)
 
 
 def is_stop(t: str) -> bool:
