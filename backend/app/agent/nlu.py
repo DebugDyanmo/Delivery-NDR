@@ -63,6 +63,8 @@ WAIT = ["wait", "one minute", "1 minute", "give me a minute", "hold on", "later 
 COMPLAINT = ["damaged", "broken", "defective", "wrong product", "wrong item", "bad quality", "not good", "accha nahi",
              "achha nahi", "acha nahi", "kharab", "toota", "खराब", "अच्छा नहीं", "टूटा", "சேதம்", "உடைந்த"]
 WHO = ["who are you", "who is this", "kaun ho", "kaun hai", "is this a scam", "is this fake", "fraud", "कौन हो", "யார் நீங்கள்"]
+# A question about returning, not yet a decision.
+MAYBE = ["what if", "if i", "can i", "could i", "how do i", "how to", "is it possible", "agar", "kya main", "क्या मैं", "अगर"]
 NOT_RTO = ["don't return", "dont return", "do not return", "return mat", "don't cancel", "dont cancel", "do not cancel", "cancel mat", "रद्द मत", "ரத்து செய்யாதீர்"]
 PREPAID = ["online kar", "pay by card", "card payment", "no cash", "cash nahi", "gpay", "g pay", "google pay", "phonepe", "phone pe", "paytm", "pay online", "online pay", "upi", "payment link", "prepaid", "pay now", "online payment",
            "ऑनलाइन", "भुगतान", "ஆன்லைன"]

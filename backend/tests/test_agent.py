@@ -228,3 +228,16 @@ def test_wait_complaint_and_who():
 
 def test_hi_asks_how_to_help():
     assert step(conv(), "hi", MON)[0][0].startswith("Hi! How may I help you today?")
+
+
+def test_done_says_what_happened():
+    c = conv()
+    run(c, "monday evening", "yes", now=FRI)
+    assert write_result(c, True) == ["Done. Delivery scheduled for Mon 28 Dec, evening."]
+    assert step(c, "yes", FRI)[0] == ["Done. Delivery scheduled for Mon 28 Dec, evening."]
+
+
+def test_hypothetical_return_is_asked_not_assumed():
+    c = conv()
+    replies, action = step(c, "What if I need to cancel", MON)
+    assert action is None and replies[0].startswith("Do you want to return it?")

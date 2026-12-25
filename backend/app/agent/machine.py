@@ -48,6 +48,20 @@ def _pretty(iso: str) -> str:  # FIX5
     return date.fromisoformat(iso).strftime("%a %d %b")
 
 
+def _done(c: Conversation) -> str:
+    """Say exactly what was written to the courier system."""
+    a = c.action or {}
+    kind = a.get("type")
+    if kind == "reattempt":
+        slot = say(f"slot_{a['slot']}", c.lang)
+        return say("done_reattempt", c.lang, date=_pretty(a["date"]), slot=slot)
+    if kind == "address":
+        return say("done_address", c.lang, line1=a["line1"], pincode=a["pincode"])
+    if kind in ("prepaid", "rto"):
+        return say(f"done_{kind}", c.lang)
+    return say("done", c.lang)
+
+
 def allowed_dates(now: datetime) -> list[date]:
     days = [now.date() + timedelta(d) for d in range(4)]
     return [d for d in days if d.weekday() != 6 and not (d == now.date() and now.hour >= 20)]
@@ -122,6 +136,8 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
     shown = dict(s)
     if "date" in shown:
         shown["date"] = _pretty(shown["date"])
+    if intent == "rto" and nlu.has(t, nlu.MAYBE):
+        return say("ask_rto", c.lang)
     return say(f"confirm_{intent}", c.lang, **shown)
 
 
@@ -208,7 +224,7 @@ def step(c: Conversation, text: str, now: datetime | None = None,
     if c.state == "ops" and intent is None and (answer == "yes" or nlu.has(t, thanks)):
         return [say("queued", c.lang)], None  # "ok" after a handoff is not a miss
     if c.state == "resolved" and intent is None and answer == "yes":
-        return [say("done", c.lang)], None  # repeated "yes": no second write
+        return [_done(c)], None  # repeated "yes": no second write
     if intent is None and c.intent and c.state == "collecting":
         intent = c.intent  # a bare "evening" or landmark answers our question
     if intent is None:  # ask once, then hand to a person instead of looping
@@ -229,7 +245,7 @@ def write_result(c: Conversation, ok: bool) -> list[str]:
     if not ok:
         return [say("pending", c.lang)]
     c.state = "resolved"
-    return [say("done_prepaid" if c.action["type"] == "prepaid" else "done", c.lang)]
+    return [_done(c)]
 
 
 def on_silence(c: Conversation) -> list[str]:
