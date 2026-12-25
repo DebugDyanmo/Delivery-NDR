@@ -187,3 +187,8 @@ def test_small_talk_after_done_is_not_escalated():
     for m in ["ok thanks", "atleast reply", "nope"]:
         replies, action = step(c, m, MON)
         assert replies and action is None and c.state == "resolved", m
+
+
+def test_unknown_reason_code_still_starts():
+    c, replies = start({"reason_code": "SOMETHING_NEW", "brand": "Plum"})
+    assert "Plum" in replies[0] and c.state == "collecting"

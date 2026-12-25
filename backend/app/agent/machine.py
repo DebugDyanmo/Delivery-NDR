@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.agent import nlu
-from app.agent.replies import say
+from app.agent.replies import R, say
 
 IST = ZoneInfo("Asia/Kolkata")
 SLOT_END = {"morning": 12, "afternoon": 16, "evening": 20}  # assumed hours
@@ -36,7 +36,8 @@ def start(ndr: dict) -> tuple[Conversation, list[str]]:
     lang = (ndr.get("customer") or {}).get("preferred_language") or "en"
     c = Conversation(reason=ndr["reason_code"], brand=ndr.get("brand", ""),
                      amount=ndr.get("cod_amount", 0), lang=lang)
-    return c, [say(f"open_{c.reason}", c.lang, brand=c.brand, amount=c.amount)]
+    opening = f"open_{c.reason}" if f"open_{c.reason}" in R else "open_OTHER"
+    return c, [say(opening, c.lang, brand=c.brand, amount=c.amount)]
 
 
 def _pretty(iso: str) -> str:  # FIX5
