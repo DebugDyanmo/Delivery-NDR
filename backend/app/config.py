@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     pii_salt: str = "dev-salt"       # CHANGE on the deployed server
     reminder_after_seconds: int = 900
     worker_interval_seconds: int = 30
+    poll_minutes: float = 0          # pull new NDRs every N minutes; 0 = off
+    poll_max_new: int = 50           # most new conversations per poll
 
 
 settings = Settings()

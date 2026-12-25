@@ -1,6 +1,7 @@
 """Orchestrator: ties the state machine to the TMS, the database and the timeline.
 All the decisions live in app/agent/machine.py; this file only does the I/O around them."""
 import asyncio
+import logging
 import dataclasses
 import hashlib
 import uuid
@@ -46,7 +47,27 @@ class Service:
             raise LookupError(f"no NDR for {awb}")
         return await self.start_from_ndr(ndr, key)
 
+    async def poll_new(self, max_new: int = 50) -> int:
+        """Contact customers whose NDR has no conversation yet."""
+        key, started = self.default_key, 0
+        async for ndr in self.tms(key).iter_ndrs("open"):
+            if started >= max_new:
+                break
+            try:
+                if await self.store.find_conv(tenant_of(key), ndr["awb"], ndr["ndr_id"]):
+                    continue
+                _, msgs = await self.start_from_ndr(ndr, key)
+                started += bool(msgs)
+            except Exception as e:  # one bad event must not stop the rest
+                logging.getLogger("ndr").error("poll skipped an NDR: %s", type(e).__name__)
+        return started
+
     async def start_from_ndr(self, ndr: dict, key: str):
+        # the poller and a chat request must not both start the same NDR
+        async with self._lock(f"start:{tenant_of(key)}:{ndr['awb']}:{ndr['ndr_id']}"):
+            return await self._start(ndr, key)
+
+    async def _start(self, ndr: dict, key: str):
         tenant = tenant_of(key)
         existing = await self.store.find_conv(tenant, ndr["awb"], ndr["ndr_id"])
         if existing:  # same NDR twice: reuse, never contact twice
@@ -169,7 +190,7 @@ class Service:
     # ---------- background work ----------
     async def retry_pending(self):
         """Retry writes whose outcome was unknown. Same key => safe even if the first one landed."""
-        for doc in await self.store.list_conv({}):
+        for doc in await self.store.list_conv({}, limit=100000):
             if not doc.get("pending"):
                 continue
             async with self._lock(doc["_id"]):
@@ -186,7 +207,7 @@ class Service:
     async def sweep_silence(self):
         """One reminder after silence, then hand over to ops."""
         now = utcnow()
-        for doc in await self.store.list_conv({}):
+        for doc in await self.store.list_conv({}, limit=100000):
             if doc["state"] not in OPEN_STATES or doc["owner"] != "bot":
                 continue
             if (now - doc["last_bot_at"]).total_seconds() < self.reminder_after:

@@ -34,6 +34,15 @@ async def worker(svc: Service):
         await asyncio.sleep(settings.worker_interval_seconds)
 
 
+async def poller(svc: Service):
+    while True:
+        try:
+            log.info("poll started %s conversations", await svc.poll_new(settings.poll_max_new))
+        except Exception as e:
+            log.error("poll error: %s", type(e).__name__)
+        await asyncio.sleep(settings.poll_minutes * 60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     store = make_store(settings.mongodb_uri, settings.mongodb_db)
@@ -41,8 +50,11 @@ async def lifespan(app: FastAPI):
     svc = Service(store, default_key=settings.tms_api_key, reminder_after=settings.reminder_after_seconds)
     state["svc"] = svc
     task = asyncio.create_task(worker(svc))
+    polling = asyncio.create_task(poller(svc)) if settings.poll_minutes > 0 else None
     yield
     task.cancel()
+    if polling:
+        polling.cancel()
 
 
 app = FastAPI(title="Delivery-NDR", lifespan=lifespan)
@@ -191,12 +203,7 @@ async def ops_metrics(_=Depends(ops_auth)):
 @app.post("/api/ops/sync")
 async def ops_sync(limit: int = 20, _=Depends(ops_auth)):
     """Pull open NDRs from the TMS and start conversations (polling instead of a webhook)."""
-    started = 0
-    async for ndr in svc().tms(settings.tms_api_key).iter_ndrs("open"):
-        if started >= limit:
-            break
-        cid, msgs = await guarded(svc().start_from_ndr(ndr, settings.tms_api_key))
-        started += 1 if msgs else 0
+    started = await svc().poll_new(limit)
     return {"started": started}
 
 

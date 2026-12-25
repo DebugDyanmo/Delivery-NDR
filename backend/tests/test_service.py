@@ -117,3 +117,15 @@ def test_metrics_and_unknown_awb():
         return await svc.metrics()
     m = run(go())
     assert m["contacted"] == 1 and m["rescued"] == 1 and m["rescued_pct"] == 100.0
+
+
+def test_poll_contacts_each_ndr_once():
+    class Feed(FakeTMS):
+        async def iter_ndrs(self, status="open"):
+            for i in (1, 2, 3):
+                yield dict(NDR, ndr_id=f"N{i}", awb=f"A{i}")
+
+    async def go():
+        svc = Service(MemoryStore(), lambda k: Feed(), default_key="k", clock=lambda: MON)
+        return await svc.poll_new(2), await svc.poll_new(2), await svc.poll_new(2)
+    assert run(go()) == (2, 1, 0)
