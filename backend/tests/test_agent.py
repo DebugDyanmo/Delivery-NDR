@@ -172,3 +172,18 @@ def test_two_misses_hand_over_to_a_person():
     replies, _ = step(c, "zxcv", MON)
     assert c.state == "ops" and replies
     assert step(c, "poiu", MON) == ([], None)
+
+
+def test_plain_return():
+    c = conv("CUSTOMER_REFUSED")
+    step(c, "return", MON)
+    assert (c.intent, c.state) == ("rto", "confirming")
+
+
+def test_small_talk_after_done_is_not_escalated():
+    c = conv()
+    run(c, "tomorrow evening", "yes")
+    write_result(c, True)
+    for m in ["ok thanks", "atleast reply", "nope"]:
+        replies, action = step(c, m, MON)
+        assert replies and action is None and c.state == "resolved", m

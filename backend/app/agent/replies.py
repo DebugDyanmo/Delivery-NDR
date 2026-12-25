@@ -51,6 +51,10 @@ R = {
    "समझ नहीं आया। नया समय, पता बदलना, ऑनलाइन भुगतान या वापसी?", "புரியவில்லை. புதிய நேரம், முகவரி மாற்றம், ஆன்லைன் கட்டணம், அல்லது திருப்புதல்?"],
  "handoff": ["I'll ask our team to help you with this.", "Hamari team aapki madad karegi.",
    "हमारी टीम आपकी मदद करेगी।", "எங்கள் குழு உங்களுக்கு உதவும்."],
+ "welcome": ["You're welcome!", "Aapka swagat hai!", "आपका स्वागत है!", "நன்றி!"],
+ "already_done": ["Your request is already updated. Do you want to change anything?",
+   "Aapki request update ho chuki hai. Kuch badalna hai?",
+   "आपका अनुरोध अपडेट हो चुका है। कुछ बदलना है?", "உங்கள் கோரிக்கை புதுப்பிக்கப்பட்டது. ஏதாவது மாற்ற வேண்டுமா?"],
  "reminder": ["A reminder: your {brand} order is waiting. What should we do?", "Reminder: aapka {brand} order ruka hai. Kya karein?",
    "याद दिला दें: आपका {brand} ऑर्डर रुका है। क्या करें?", "நினைவூட்டல்: உங்கள் {brand} ஆர்டர் காத்திருக்கிறது. என்ன செய்யலாம்?"],
 }

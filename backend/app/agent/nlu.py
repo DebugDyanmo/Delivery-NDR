@@ -52,10 +52,10 @@ RTO = ["never ordered", "not ordered", "didn't order", "did not order", "cancel"
        "order hi nahi", "order nahi kiya", "ऑर्डर नहीं", "रद्द",
        "ஆர்டர் செய்யவில்லை", "ரத்து"]  # FIX1: only clear phrases here
 # Only a return if no new day or time is mentioned.
-SOFT_RTO = ["don't want", "dont want", "do not want", "return it", "send it back",
+SOFT_RTO = ["don't want", "dont want", "do not want", "return", "send it back",
             "nahi chahiye", "nahin chahiye", "wapas", "नहीं चाहिए", "वापस", "வேண்டாம்", "திருப்பி",
             "don't need", "dont need", "do not need", "no longer need", "zarurat nahi", "jarurat nahi"]
-NOT_RTO = ["don't cancel", "dont cancel", "do not cancel", "cancel mat", "रद्द मत", "ரத்து செய்யாதீர்"]
+NOT_RTO = ["don't return", "dont return", "do not return", "return mat", "don't cancel", "dont cancel", "do not cancel", "cancel mat", "रद्द मत", "ரத்து செய்யாதீர்"]
 PREPAID = ["gpay", "g pay", "google pay", "phonepe", "phone pe", "paytm", "pay online", "online pay", "upi", "payment link", "prepaid", "pay now", "online payment",
            "ऑनलाइन", "भुगतान", "ஆன்லைன"]
 ADDRESS = ["address", "pincode", "pin code", "landmark", "पता", "पिनकोड", "முகவரி", "பின்கோடு"]
