@@ -154,6 +154,10 @@ ON_DATE = re.compile(
     r"(?<!\d)(\d{1,2})(?:(?:st|nd|rd|th)\b(?!\s*(?:floor|cross|main|street|road|block|phase|stage|sector|"
     r"lane|gali|avenue|flat|house|building|tower|wing|gate|colony|nagar))(?:\s*(?:dec|december|jan|january)\b)?"
     r"|\s*(?:tarikh|taarikh|तारीख|தேதி)|\s*(?:dec|december|jan|january)\b)", re.I)
+# "december 28" (month first) and "3 to5 pm" (a time range) are not house numbers
+MONTH_FIRST = re.compile(r"\b(?:dec|december|jan|january)\.?\s*(\d{1,2})(?:st|nd|rd|th)?\b", re.I)
+TIME_RANGE = re.compile(r"(?<![\d:])(\d{1,2})(?::\d\d)?\s*(a\.?m|p\.?m)?\s*(?:to|till|until|-|–)\s*"
+                        r"(\d{1,2})(?::\d\d)?\s*(a\.?m|p\.?m)\b", re.I)
 WEEKDAYS = [["monday", "somvar", "somwar", "सोमवार", "திங்கள்"],
             ["tuesday", "mangalvar", "mangalwar", "मंगलवार", "செவ்வாய்"],
             ["wednesday", "budhvar", "budhwar", "बुधवार", "புதன்"],
@@ -169,7 +173,7 @@ def day_offset(t: str, today: date | None = None) -> int | None:
     if off is not None:
         return off
     today = today or date.today()
-    m = ON_DATE.search(t)
+    m = ON_DATE.search(t) or MONTH_FIRST.search(t)
     if m:
         n = int(m.group(1))
         for ahead in range(62):
@@ -187,6 +191,7 @@ def slot(t: str) -> str | None:
     named = next((s for s, words in SLOTS if _word(t, words)), None)
     if named:
         return named
+    t = TIME_RANGE.sub(lambda r: f"{r.group(1)} {r.group(2) or r.group(4)}", t)  # "3 to 5 pm": where it starts
     m = CLOCK.search(t)
     if not m:
         return None
@@ -231,6 +236,7 @@ def parse_address(text: str) -> dict:
             break
     parts = [x.strip(" .।") for x in rest.split(",")]
     line1 = ", ".join(x for x in parts if x)
-    if re.search(r"\d", ON_DATE.sub("", CLOCK.sub("", line1))) and len(line1) >= 6:  # needs a house/flat number
+    cleaned = MONTH_FIRST.sub("", ON_DATE.sub("", CLOCK.sub("", TIME_RANGE.sub("", line1))))
+    if re.search(r"\d", cleaned) and len(line1) >= 6:  # needs a house/flat number
         out["line1"] = line1
     return out
