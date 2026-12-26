@@ -15,6 +15,8 @@ from app.tms.client import TMSClient, TMSError, TMSUnavailable
 
 RESCUED = {"reattempt", "address", "prepaid"}   # shipments saved from RTO
 OPEN_STATES = ("collecting", "confirming")
+LIVE_RETRIES = 2          # quick attempts while the customer is waiting
+MAX_PENDING_ROUNDS = 10   # worker rounds (30 s apart) before a person takes over
 
 
 def tenant_of(api_key: str) -> str:
@@ -31,10 +33,14 @@ class Service:
         self.reminder_after = reminder_after
         self._clients, self._locks = {}, {}
 
-    def tms(self, key):
-        if key not in self._clients:
-            self._clients[key] = self.tms_factory(key)
-        return self._clients[key]
+    def tms(self, key, retries=None):
+        k = (key, retries)
+        if k not in self._clients:
+            client = self.tms_factory(key)
+            if retries is not None and hasattr(client, "max_retries"):
+                client.max_retries = retries
+            self._clients[k] = client
+        return self._clients[k]
 
     def _lock(self, cid):
         return self._locks.setdefault(cid, asyncio.Lock())
@@ -137,7 +143,7 @@ class Service:
     async def _perform(self, doc, c, action):
         """Do the TMS write. The key depends on (awb, ndr, action, details, seq), so every
         retry of this write reuses the same key and can never book twice."""
-        t, seq, tms = action["type"], action["seq"], self.tms(doc["api_key"])
+        t, seq, tms = action["type"], action["seq"], self.tms(doc["api_key"], retries=LIVE_RETRIES)
         awb, ndr = doc["awb"], doc["ndr_id"]
         try:
             if t == "opt_out":
@@ -169,6 +175,7 @@ class Service:
             await self.store.add_event(doc["_id"], awb, "TMS_WRITE_UNKNOWN", {"type": t, "seq": seq})
             return [] if t == "opt_out" else machine.write_result(c, False)
         doc["pending"], doc["outcome"], doc["resolved_at"] = None, t, utcnow()
+        doc["pending_tries"] = 0
         await self.store.add_event(doc["_id"], awb, "TMS_WRITE_OK", {"type": t, "seq": seq})
         out = machine.write_result(c, True)
         link = (res or {}).get("payment_link")
@@ -200,8 +207,16 @@ class Service:
                 c = Conversation(**doc["conv"])
                 before, action = c.state, doc["pending"]
                 out = await self._perform(doc, c, action)
-                if doc.get("pending") == action:
-                    continue  # still unknown: try again next round
+                if doc.get("pending") == action:  # still unknown
+                    doc["pending_tries"] = doc.get("pending_tries", 0) + 1
+                    if doc["pending_tries"] < MAX_PENDING_ROUNDS:
+                        self._sync(doc, c)
+                        await self.store.put_conv(doc)
+                        continue  # try again next round, same key
+                    out = machine.write_rejected(c, "TMS_UNAVAILABLE")  # hands over to ops
+                    doc["gave_up"], doc["pending"] = action, None
+                    await self.store.add_event(doc["_id"], doc["awb"], "TMS_WRITE_GAVE_UP",
+                                               {"type": action["type"], "rounds": doc["pending_tries"]})
                 await self._finish(doc, c, before, out)
 
     async def sweep_silence(self):
