@@ -81,6 +81,7 @@ def summary(d: dict) -> dict:
     return {"id": d["_id"], "awb": d["awb"], "brand": d["brand"], "reason": d["reason"],
             "state": d["state"], "owner": d["owner"], "outcome": d["outcome"],
             "customer": d["customer_name"], "phone": d["phone_masked"],
+            "amount": d["conv"].get("amount"), "lang": d["conv"].get("lang"),
             "created_at": iso(d["created_at"]), "updated_at": iso(d["updated_at"]),
             "resolved_at": iso(d["resolved_at"]), "pending_write": bool(d.get("pending"))}
 
