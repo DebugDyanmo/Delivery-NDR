@@ -93,7 +93,17 @@ STOP_RE = re.compile(r"\b(?:(?:don'?t|do not|stop)(?: send(?:ing)?)?(?: me)?(?: 
 TYPO_WORDS = ["morning", "afternoon", "evening", "tomorrow", "dopahar"]
 
 
+GLUED = {"payonline": "pay online", "onlinepay": "online pay", "paynow": "pay now",
+         "onlinepayment": "online payment", "paymentlink": "payment link", "googlepay": "google pay"}
+
+
 def fix_typos(t: str) -> str:
+    for glued, spaced in GLUED.items():
+        t = t.replace(glued, spaced)
+    return _fix_typos(t)
+
+
+def _fix_typos(t: str) -> str:
     """"dophar" -> "dopahar". Only long day and time words, to avoid wrong guesses."""
     def fix(m):
         close = get_close_matches(m.group(), TYPO_WORDS, n=1, cutoff=0.82)

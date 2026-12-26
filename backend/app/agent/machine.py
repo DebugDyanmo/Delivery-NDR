@@ -32,6 +32,7 @@ class Conversation:
     action: dict | None = None
     seen: list = field(default_factory=list)  # message ids already handled
     flags: list = field(default_factory=list)
+    pin_fails: int = 0      # wrong pincodes in a row
 
 
 def start(ndr: dict) -> tuple[Conversation, list[str]]:
@@ -119,8 +120,13 @@ def _collect(c, intent, t, raw, now, pin_ok) -> str:
         if pin:
             if len(pin) == 6 and pin_ok(pin):
                 s["pincode"] = pin
+                c.pin_fails = 0
             else:
                 s.pop("pincode", None)
+                c.pin_fails += 1
+                if c.pin_fails >= 3:  # stop looping: a person takes over
+                    c.state = "ops"
+                    return say("handoff", c.lang)
                 return say("bad_pincode", c.lang)
         if "line1" not in s:
             return say("ask_line1", c.lang)
