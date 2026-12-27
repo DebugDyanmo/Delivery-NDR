@@ -111,7 +111,7 @@ I used Claude (Anthropic) throughout.
 - Read the brief and the kick-off material, decided what to build, and set the requirements. I changed the specification as I tested, for example adding a number menu, a hand-over to ops after repeated misses, and honest "I don't know the date" answers.
 - Wrote the prompts that told Claude what to build: the TMS client, the conversation agent, the API and the console.
 - Set up the backend environment myself: the Python environment, the MongoDB Atlas database, the Render deployment, the environment variables, and the GitHub repository and commits.
-- Wrote the frontend specification (layout, behaviours, what to include and what to drop) and designed code for it. I connected it to my live backend and checked every screen in the browser.
+- Wrote the frontend specification (layout, behaviours, what to include and what to drop). I connected it to my live backend and checked every screen in the browser.
 - Probed the TMS sandbox by hand (idempotency, dates, pincodes) and tested every flow on the deployed app in English, Hinglish, Hindi and Tamil.
 - Found bugs through live testing and reported them: the pincode loop, "payonline" not understood, a date read as an address, "ji" not counted as yes, and "by when?" getting no answer. Each one led to a fix.
 - Designed the small patch scripts, ran the tests, then committed and pushed it.
