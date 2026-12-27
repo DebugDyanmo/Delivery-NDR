@@ -81,7 +81,7 @@ SLOTS = [("morning", ["morning", "subah", "सुबह", "காலை"]),
          ("evening", ["evening", "shaam", "sham", "शाम", "மாலை"])]
 
 YES = {"haa", "haanji", "yup", "yes", "y", "yeah", "yep", "ok", "okay", "correct", "confirm", "sure", "haan", "han", "ha",
-       "sahi", "theek", "हाँ", "हां", "हा", "सही", "ठीक", "ஆம்", "சரி", "ஆமாம்"}
+       "sahi", "theek", "ji", "jee", "जी", "thik", "bilkul", "बिल्कुल", "ya", "yaa", "ஓகே", "हाँ", "हां", "हा", "सही", "ठीक", "ஆம்", "சரி", "ஆமாம்"}
 NO = {"no", "nope", "not", "wrong", "nahi", "nahin", "galat", "नहीं", "गलत", "இல்லை", "தவறு"}
 
 
