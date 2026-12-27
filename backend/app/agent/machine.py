@@ -223,6 +223,12 @@ def step(c: Conversation, text: str, now: datetime | None = None,
             c.state, c.slots, c.landmark_asked = "collecting", {}, False
             return [say("clarify", c.lang)], None
 
+    when = ["when", "kab", "eta", "कब", "எப்போது", "how long", "kitne din", "कितने दिन"]
+    if c.state == "resolved" and intent is None and nlu.has(t, when):
+        c.misses, c.menu = 0, True  # "5" now means: talk to the team
+        if (c.action or {}).get("type") == "reattempt":
+            return [_done(c)], None  # we do know this date
+        return [say("no_eta", c.lang)], None
     thanks = ["bye", "goodbye", "great", "cool", "thanks", "thank you", "shukriya", "dhanyavad", "धन्यवाद", "शुक्रिया", "நன்றி"]
     if c.state == "resolved" and intent is None and (nlu.has(t, thanks) or answer == "no"):
         c.misses = 0
